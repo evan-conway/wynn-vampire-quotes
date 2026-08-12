@@ -1,0 +1,234 @@
+:root {
+  --ink: #e8dfd3;
+  --ink-dim: #9c8f80;
+  --faint: #6b5f54;
+  --bg: #0d0a0c;
+  --edge: #2e2228;
+  --blood: #8f1421;
+  --blood-lit: #c01d2e;
+  --gold: #c9a227;
+  --serif: "Cormorant Garamond", "EB Garamond", Georgia, "Times New Roman", serif;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* The warm cast behind the top of the page. Every knob in one place:
+       --glow-tint    the colour at its strongest. Darker = subtler.
+       --glow-x/y     centre of the ellipse. Negative y sits above the top edge.
+       --glow-width   how far it spreads sideways.
+       --glow-height  how far down the page it reaches.
+       --glow-fade    where it hits fully transparent. Lower = tighter falloff. */
+  --glow-tint: #3a1520;
+  --glow-x: 50%;
+  --glow-y: -15%;
+  --glow-width: 90%;
+  --glow-height: 80%;
+  --glow-fade: 60%;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(
+      ellipse var(--glow-width) var(--glow-height) at var(--glow-x) var(--glow-y),
+      var(--glow-tint) 0%,
+      transparent var(--glow-fade)
+    ),
+    var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  line-height: 1.6;
+}
+
+/* --- masthead --- */
+
+.masthead {
+  width: min(52rem, 100% - 2rem);
+  margin: 0 auto;
+  padding: 1.75rem 0 1rem;
+  border-bottom: 1px solid var(--edge);
+}
+
+.episode {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 1rem;
+  color: var(--gold);
+  margin: 0;
+}
+
+/* --- passage --- */
+
+.shell {
+  flex: 1;
+  width: min(52rem, 100% - 2rem);
+  margin: 0 auto;
+  padding: 2rem 0 8rem;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.speaker {
+  font-size: .75rem;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  color: var(--ink-dim);
+  text-align: right;
+  padding-top: .55rem;
+  user-select: none;
+}
+
+.said {
+  font-family: var(--serif);
+  font-size: clamp(1.15rem, 3vw, 1.35rem);
+  line-height: 2.1;
+}
+
+.revealed { color: var(--gold); }
+
+/* A fully answered sentence matches a revealed one, punctuation included. */
+.sentence.is-complete { color: var(--gold); }
+
+/* A word and the punctuation touching it never split across lines. */
+.chunk { white-space: nowrap; }
+
+/* --- the blanks --- */
+
+.blank {
+  font-family: var(--serif);
+  font-size: inherit;
+  line-height: 1.2;
+  color: var(--ink);
+  background: rgba(255, 255, 255, .03);
+  border: none;
+  border-bottom: 1px solid var(--edge);
+  border-radius: 2px 2px 0 0;
+  padding: 0 .15em;
+  margin: 0 .06em;
+  min-width: 1.8ch;
+  text-align: center;
+}
+
+.blank:focus {
+  outline: none;
+  background: rgba(192, 29, 46, .12);
+  border-bottom-color: var(--blood-lit);
+}
+
+.blank.is-good {
+  color: var(--gold);
+  background: transparent;
+  border-bottom-color: transparent;
+  /* A finished word reads as prose, so no caret blinks in it — including when
+     it is clicked into. Editing still works; the caret returns the moment the
+     word stops matching. */
+  caret-color: transparent;
+}
+
+/* A whole sentence answered should read exactly like a revealed one: gold, and
+   flush against its neighbours with no box spacing. Must follow .is-good. */
+.blank.is-complete {
+  color: var(--gold);
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+/* --- dock --- */
+
+.dock {
+  position: sticky;
+  bottom: 0;
+  background: linear-gradient(to top, var(--bg) 55%, transparent);
+  border-top: 1px solid var(--edge);
+  backdrop-filter: blur(6px);
+}
+
+.dock-inner {
+  width: min(52rem, 100% - 2rem);
+  margin: 0 auto;
+  padding: .9rem 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.progress {
+  font-size: .78rem;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+
+.deck { color: var(--faint); }
+
+.deck:not(:empty)::before {
+  content: "·";
+  margin: 0 .5em;
+}
+
+.dock-buttons { display: flex; gap: .6rem; flex-wrap: wrap; }
+
+button {
+  font: inherit;
+  font-size: .88rem;
+  padding: .55rem 1.1rem;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s;
+}
+
+.primary {
+  background: var(--blood);
+  border: 1px solid var(--blood);
+  color: #fff;
+}
+
+.primary:hover { background: var(--blood-lit); border-color: var(--blood-lit); }
+
+.ghost {
+  background: transparent;
+  border: 1px solid var(--edge);
+  color: var(--ink-dim);
+}
+
+.ghost:hover { border-color: var(--ink-dim); color: var(--ink); }
+.ghost:disabled { opacity: .3; cursor: not-allowed; }
+.ghost:disabled:hover { border-color: var(--edge); color: var(--ink-dim); }
+
+/* --- footer --- */
+
+.credit {
+  width: min(52rem, 100% - 2rem);
+  margin: 0 auto;
+  padding: 1.25rem 0 2rem;
+  font-size: .75rem;
+  line-height: 1.7;
+  color: var(--faint);
+  text-align: center;
+}
+
+.credit a { color: #8a7a6a; }
+
+/* --- narrow screens: speaker sits above the line --- */
+
+@media (max-width: 34rem) {
+  .line { grid-template-columns: 1fr; gap: .2rem; }
+  .speaker { text-align: left; padding-top: 0; }
+  .said { line-height: 2.2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}

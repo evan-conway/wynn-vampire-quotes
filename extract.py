@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Turn the raw Wikiquote season pages into passages.js.
+
+A "passage" is one unbroken run of dialogue: consecutive speaker lines in the
+wikitext, which is how Wikiquote records a single exchange. Nothing is filtered
+for length and nothing is deduplicated at the line level, because the point of
+the exercise is reciting the whole run in order. The one requirement is
+MIN_SENTENCES, so every passage can show an anchor and still leave something to
+fill in.
+
+Cleanup happens here rather than at runtime: the defects belong to the source,
+so they are fixed once in the data instead of in every comparison the app makes.
+A character audit runs on each build and warns about anything unexpected.
+
+Source: en.wikiquote.org, "Interview with the Vampire (TV series)/season N",
+licensed CC BY-SA. Re-run after refreshing data/raw/*.json.
+
+    python3 extract.py
+"""
+
+import json
+import re
+import unicodedata
+from pathlib import Path
+
+RAW = Path("data/raw")
+OUT = Path("passages.js")
+
+# A passage needs an anchor sentence plus something left to fill in. Counting
+# sentences rather than lines keeps standalone monologues, which are a single
+# line but often the most memorable speeches in the show.
+MIN_SENTENCES = 2
+
+# Wikiquote credits the same character under several names.
+SPEAKER_ALIASES = {
+    "louis de pointe du lac": "Louis",
+    "louis": "Louis",
+    "lestat de lioncourt": "Lestat",
+    "lestat": "Lestat",
+    "daniel molloy": "Daniel Molloy",
+    "daniel": "Daniel Molloy",
+    "molloy": "Daniel Molloy",
+    "claudia": "Claudia",
+    "armand": "Armand",
+    "grace de pointe du lac": "Grace",
+    "dr. fareed bhansali": "Fareed",
+}
+
+TERMINATOR = re.compile(r"[.!?…]+[\"'”’)]*\s*")
+
+HEADING = re.compile(r"^===\s*(.*?)\s*===$")
+EP_CODE = re.compile(r"\[(\d+\.\d+)\]")
+SPEAKER_LINE = re.compile(r"^:+'''([^']{1,40}?):?'''\s*:?\s*(.*)$")
+CONTINUATION = re.compile(r"^:+\s*(.+)$")
+
+# Wikiquote editors have pasted in characters that *look* like Latin letters but
+# aren't. They break tokenising, and a player typing the ordinary letter could
+# never match them. Fold them to what they impersonate.
+HOMOGLYPHS = str.maketrans(
+    {
+        "ս": "s",  # U+057D ARMENIAN SMALL LETTER SEH
+        "е": "e",  # U+0435 CYRILLIC SMALL LETTER IE
+        "і": "i",  # U+0456 CYRILLIC SMALL LETTER BYELORUSSIAN-UKRAINIAN I
+        "о": "o",  # U+043E CYRILLIC SMALL LETTER O
+        "’": "'",  # curly apostrophe, for one consistent form
+        "“": '"',
+        "”": '"',
+        "‘": "'",
+    }
+)
+
+# Anything outside this, other than letters and digits, is suspect in dialogue.
+EXPECTED_PUNCTUATION = set(" .,'\"?!:;-—…")
+
+
+def strip_markup(text: str) -> str:
+    """Reduce a wikitext dialogue line to plain spoken words."""
+    text = re.sub(r"<ref[^>]*>.*?</ref>", "", text, flags=re.S)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = re.sub(r"\{\{[^}]*\}\}", "", text)
+    # [[target|shown]] and [[target]]
+    text = re.sub(r"\[\[[^\]|]*\|([^\]]*)\]\]", r"\1", text)
+    text = re.sub(r"\[\[([^\]]*)\]\]", r"\1", text)
+    text = re.sub(r"'{2,}", "", text)  # bold / italic markers
+    # Stage directions: [he laughs] / (beat)
+    text = re.sub(r"\[[^\]]*\]", " ", text)
+    text = re.sub(r"\([^)]*\)", " ", text)
+    text = text.replace("&nbsp;", " ").replace("&mdash;", "—")
+    text = text.replace("&quot;", '"').replace("&amp;", "&")
+    text = text.replace("*", "")  # leftover emphasis markers: *both*
+    text = text.translate(HOMOGLYPHS)
+    # Nested or unbalanced stage directions can leave an orphan bracket behind.
+    text = re.sub(r"[\[\]{}<>]", " ", text)
+    text = unicodedata.normalize("NFC", text)
+    text = re.sub(r"\s+([,.;:!?])", r"\1", text)
+    # Only whitespace is trimmed. An earlier version also stripped leading and
+    # trailing quotation marks, on the theory that Wikiquote wraps whole
+    # quotations in them — but it destroyed half the quotation marks in the
+    # corpus, including dialogue where one character quotes another.
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def normalize_speaker(name: str) -> str:
+    cleaned = strip_markup(name).strip().rstrip(":")
+    return SPEAKER_ALIASES.get(cleaned.lower(), cleaned) or "Unknown"
+
+
+def count_sentences(text: str) -> int:
+    """Mirrors splitSentences() in app.js — keep the two rules in step."""
+    parts, last = [], 0
+    for match in TERMINATOR.finditer(text):
+        end = match.end()
+        # A decimal like "9.99" is one word, not a sentence boundary.
+        before = text[match.start() - 1 : match.start()]
+        after = text[end : end + 1]
+        if before.isdigit() and after.isdigit():
+            continue
+        parts.append(text[last:end])
+        last = end
+    if last < len(text):
+        parts.append(text[last:])
+    return len(parts) or 1
+
+
+def parse_season(path: Path):
+    wikitext = json.loads(path.read_text())["parse"]["wikitext"]
+    episode_code = episode_title = None
+    passages, block = [], []
+
+    def flush():
+        if block and sum(count_sentences(t) for _, t in block) >= MIN_SENTENCES:
+            passages.append(
+                {
+                    "e": episode_code or "",
+                    "n": episode_title or "",
+                    "l": [{"s": s, "t": t} for s, t in block],
+                }
+            )
+        block.clear()
+
+    for raw_line in wikitext.split("\n"):
+        line = raw_line.strip()
+
+        heading = HEADING.match(line)
+        if heading:
+            flush()
+            title = heading.group(1)
+            code = EP_CODE.search(title)
+            episode_code = code.group(1) if code else None
+            episode_title = strip_markup(EP_CODE.sub("", title))
+            continue
+
+        if not line:
+            flush()
+            continue
+
+        match = SPEAKER_LINE.match(line)
+        if match:
+            text = strip_markup(match.group(2))
+            if text:
+                block.append((normalize_speaker(match.group(1)), text))
+            continue
+
+        # A ':' line with no speaker continues whoever spoke last.
+        cont = CONTINUATION.match(line)
+        if cont and block:
+            text = strip_markup(cont.group(1))
+            if text:
+                speaker, previous = block[-1]
+                block[-1] = (speaker, f"{previous} {text}")
+            continue
+
+        flush()
+
+    flush()
+    return passages
+
+
+def audit_characters(passages) -> dict:
+    """Anything that isn't a Latin letter, a digit, or expected punctuation."""
+    suspect = {}
+    for passage in passages:
+        for line in passage["l"]:
+            for ch in line["t"]:
+                if ch.isalnum():
+                    if not unicodedata.name(ch, "").startswith(("LATIN", "DIGIT")):
+                        suspect[ch] = suspect.get(ch, 0) + 1
+                elif ch not in EXPECTED_PUNCTUATION:
+                    suspect[ch] = suspect.get(ch, 0) + 1
+    return suspect
+
+
+def main():
+    passages, seen = [], set()
+    for path in sorted(RAW.glob("season*.json")):
+        found = parse_season(path)
+        kept = 0
+        for p in found:
+            key = re.sub(r"[^a-z0-9]", "", "".join(x["t"] for x in p["l"]).lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            passages.append(p)
+            kept += 1
+        lines = sum(len(p["l"]) for p in found)
+        print(f"{path.name}: {len(found)} passages ({lines} lines), {kept} kept")
+
+    body = ",\n".join(
+        "  " + json.dumps(p, ensure_ascii=False, sort_keys=True) for p in passages
+    )
+    OUT.write_text(
+        "// Generated by extract.py — do not edit by hand.\n"
+        "// Quotes from English Wikiquote, licensed CC BY-SA 4.0.\n"
+        "// Interview with the Vampire (TV series) is (c) AMC.\n\n"
+        f"const PASSAGES = [\n{body}\n];\n",
+        encoding="utf-8",
+    )
+
+    # Surface anything unexpected, so a future re-run with new episodes flags
+    # oddities instead of quietly shipping them.
+    suspect = audit_characters(passages)
+    if suspect:
+        print("\n  WARNING — unexpected characters (add to HOMOGLYPHS or the")
+        print("  expected punctuation set in extract.py):")
+        for ch, count in sorted(suspect.items(), key=lambda x: -x[1]):
+            print(f"    U+{ord(ch):04X} {unicodedata.name(ch, '?'):<40} x{count}")
+
+    def median(xs):
+        return xs[len(xs) // 2] if xs else 0
+
+    lines = sorted(len(p["l"]) for p in passages)
+    words = sorted(sum(len(x["t"].split()) for x in p["l"]) for p in passages)
+    sentences = sorted(
+        sum(count_sentences(x["t"]) for x in p["l"]) for p in passages
+    )
+
+    print(f"\nwrote {OUT} — {len(passages)} passages")
+    print(f"  lines:     median {median(lines)}, max {lines[-1]}")
+    print(f"  words:     median {median(words)}, max {words[-1]}")
+    print(f"  sentences: median {median(sentences)}, max {sentences[-1]}")
+
+
+if __name__ == "__main__":
+    main()
