@@ -94,8 +94,8 @@ body {
 
 .revealed { color: var(--gold); }
 
-/* A fully answered sentence matches a revealed one, punctuation included. */
-.sentence.is-complete { color: var(--gold); }
+/* A fully answered phrase matches a revealed one, punctuation included. */
+.phrase.is-complete { color: var(--gold); }
 
 /* A word and the punctuation touching it never split across lines. */
 .chunk { white-space: nowrap; }
@@ -133,7 +133,7 @@ body {
   caret-color: transparent;
 }
 
-/* A whole sentence answered should read exactly like a revealed one: gold, and
+/* A whole phrase answered should read exactly like a revealed one: gold, and
    flush against its neighbours with no box spacing. Must follow .is-good. */
 .blank.is-complete {
   color: var(--gold);
