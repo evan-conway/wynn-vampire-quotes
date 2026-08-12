@@ -50,7 +50,10 @@ TERMINATOR = re.compile(r"[.!?…]+[\"'”’)]*\s*")
 
 HEADING = re.compile(r"^===\s*(.*?)\s*===$")
 EP_CODE = re.compile(r"\[(\d+\.\d+)\]")
-SPEAKER_LINE = re.compile(r"^:+'''([^']{1,40}?):?'''\s*:?\s*(.*)$")
+# Any run of apostrophes counts as the bold marker, not exactly three. Editors
+# miscount them — one wrote '''' around a speaker name eleven times — and a
+# stray apostrophe left behind lands at the front of the dialogue.
+SPEAKER_LINE = re.compile(r"^:+'{2,}([^']{1,40}?):?'{2,}\s*:?\s*(.*)$")
 CONTINUATION = re.compile(r"^:+\s*(.+)$")
 
 # Wikiquote editors have pasted in characters that *look* like Latin letters but
@@ -176,6 +179,21 @@ def parse_season(path: Path):
     return passages
 
 
+def audit_leftovers(passages) -> list:
+    """Lines that open with stray punctuation, which means markup leaked through.
+
+    Dialogue starts with a word, a quote or an ellipsis. Anything else — a
+    colon, a lone apostrophe — is a sign the speaker pattern didn't consume all
+    of its markup, as happened with mismatched bold markers.
+    """
+    return [
+        (p["e"], line["s"], line["t"][:24])
+        for p in passages
+        for line in p["l"]
+        if re.match(r"^[:;,)\]}]|^'[^\w]", line["t"])
+    ]
+
+
 def audit_characters(passages) -> dict:
     """Anything that isn't a Latin letter, a digit, or expected punctuation."""
     suspect = {}
@@ -218,6 +236,13 @@ def main():
 
     # Surface anything unexpected, so a future re-run with new episodes flags
     # oddities instead of quietly shipping them.
+    leftovers = audit_leftovers(passages)
+    if leftovers:
+        print("\n  WARNING — lines starting with stray punctuation, which"
+              " suggests markup leaked through:")
+        for episode, speaker, start in leftovers[:10]:
+            print(f"    {episode} {speaker}: {start!r}")
+
     suspect = audit_characters(passages)
     if suspect:
         print("\n  WARNING — unexpected characters (add to HOMOGLYPHS or the")
